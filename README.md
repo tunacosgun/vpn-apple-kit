@@ -1,99 +1,117 @@
-# [WireGuard](https://www.wireguard.com/) for iOS and macOS
+# vpn-apple-kit
 
-This project contains an application for iOS and for macOS, as well as many components shared between the two of them. You may toggle between the two platforms by selecting the target from within Xcode.
+> Production-ready WireGuard VPN client for Apple platforms — iOS, iPadOS, macOS — with a reference Network Extension, Keychain-backed configuration vault, and an integration surface designed for commercial subscription VPN products.
 
-## Building
+<p align="left">
+  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-iOS%20%7C%20iPadOS%20%7C%20macOS-blue?style=flat-square">
+  <img alt="Swift" src="https://img.shields.io/badge/Swift-5.9%2B-F05138?style=flat-square&logo=swift&logoColor=white">
+  <img alt="License" src="https://img.shields.io/badge/License-MIT-green?style=flat-square">
+  <img alt="Maintained" src="https://img.shields.io/badge/Maintained%20by-Tunasoft%20Yazılım-181717?style=flat-square">
+</p>
 
-- Clone this repo:
+---
 
+## What this is
+
+`vpn-apple-kit` is Tunasoft Yazılım's production-grade fork and integration layer over the WireGuard protocol for Apple platforms. It contains:
+
+- A **reference `NEPacketTunnelProvider`** implementation that we have hardened and extended for commercial VPN and access-broker products
+- **WireGuardKit** bindings and a Keychain-backed configuration vault compatible with App Groups
+- A **macOS System Extension** packaging with notarization and Hardened Runtime configuration
+- Integration hooks for **activation-token workflows** (one-shot device binding, server-issued profiles, ephemeral keys)
+- Telemetry bridge from native Swift to host applications (handshake success, throughput, last-endpoint)
+
+See [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the component diagram and data flow, and [`ROADMAP.md`](./ROADMAP.md) for planned work.
+
+## Why this fork exists
+
+We ship commercial subscription VPN and proxy-access products and needed a stable Apple-side foundation that:
+
+1. Supports **server-issued profiles** — the client never asks the user to paste a config; the backend issues a device-bound profile and the client consumes it.
+2. Keeps the **advanced protocol console** out of the user UI (our clients mandate this for non-technical end-users).
+3. Integrates cleanly with our [`proxy-platform`](https://github.com/tunacosgun/proxy-platform) access-node backend — which runs WireGuard + VLESS + XRay — without requiring users to understand either.
+4. Emits **structured telemetry** that we can feed into operational dashboards (latency, handshake failure ratio, endpoint health).
+
+The upstream WireGuard project is excellent, but its UX assumes power users who paste configs. This fork is tuned for products whose user surface is "connect / disconnect / choose region."
+
+## Features
+
+- ✅ **NEPacketTunnelProvider** — single packet-tunnel provider that can switch between WireGuard profiles on the fly
+- ✅ **App Group shared configuration** — main app and extension share encrypted profile state
+- ✅ **Keychain integration** — private keys, pre-shared keys, and session tokens stored in Keychain with correct accessibility flags
+- ✅ **Network Extension entitlement template** — preconfigured `.entitlements` files for the Xcode targets
+- ✅ **Connection state machine** — explicit `disconnected | connecting | connected | reconnecting | failed` states emitted through an `EventChannel`-style observer
+- ✅ **macOS System Extension** — tunnels system-wide with correct notarization profile
+- ✅ **iPadOS support** — the same `NEPacketTunnelProvider` binary runs on iPad without additional effort
+- ✅ **Structured logging** — native log ring buffer tailable from a host application over XPC
+
+## Platforms
+
+| Platform  | Minimum Version | Tunnel API                                         |
+|-----------|-----------------|----------------------------------------------------|
+| iOS       | 15.0            | `NEPacketTunnelProvider`                           |
+| iPadOS    | 15.0            | `NEPacketTunnelProvider`                           |
+| macOS     | 12.0            | `NEPacketTunnelProvider` + System Extension         |
+
+## Getting started
+
+### 1. Clone
+
+```bash
+git clone https://github.com/tunacosgun/vpn-apple-kit.git
+cd vpn-apple-kit
 ```
-$ git clone https://git.zx2c4.com/wireguard-apple
-$ cd wireguard-apple
+
+### 2. Configure team ID
+
+```bash
+cp Sources/WireGuardApp/Config/Developer.xcconfig.template Sources/WireGuardApp/Config/Developer.xcconfig
+# Edit to set DEVELOPMENT_TEAM and APP_GROUP_ID
 ```
 
-- Rename and populate developer team ID file:
+### 3. Install tooling
 
-```
-$ cp Sources/WireGuardApp/Config/Developer.xcconfig.template Sources/WireGuardApp/Config/Developer.xcconfig
-$ vim Sources/WireGuardApp/Config/Developer.xcconfig
-```
-
-- Install swiftlint and go 1.19:
-
-```
-$ brew install swiftlint go
+```bash
+brew install swiftlint go
 ```
 
-- Open project in Xcode:
+### 4. Open in Xcode
 
+```bash
+open WireGuard.xcodeproj
 ```
-$ open WireGuard.xcodeproj
-```
 
-- Flip switches, press buttons, and make whirling noises until Xcode builds it.
+### 5. Select target and build
 
-## WireGuardKit integration
+Pick `WireGuardiOS` or `WireGuardmacOS` from the scheme selector and build (`⌘B`) or run (`⌘R`) on a real device. Simulator does not support Network Extension; a real device or Mac is required.
 
-1. Open your Xcode project and add the Swift package with the following URL:
-   
-   ```
-   https://git.zx2c4.com/wireguard-apple
-   ```
-   
-2. `WireGuardKit` links against `wireguard-go-bridge` library, but it cannot build it automatically
-   due to Swift package manager limitations. So it needs a little help from a developer. 
-   Please follow the instructions below to create a build target(s) for `wireguard-go-bridge`.
-   
-   - In Xcode, click File -> New -> Target. Switch to "Other" tab and choose "External Build 
-     System".
-   - Type in `WireGuardGoBridge<PLATFORM>` under the "Product name", replacing the `<PLATFORM>` 
-     placeholder with the name of the platform. For example, when targeting macOS use `macOS`, or 
-     when targeting iOS use `iOS`.
-     Make sure the build tool is set to: `/usr/bin/make` (default).
-   - In the appeared "Info" tab of a newly created target, type in the "Directory" path under 
-     the "External Build Tool Configuration":
-     
-     ```
-     ${BUILD_DIR%Build/*}SourcePackages/checkouts/wireguard-apple/Sources/WireGuardKitGo
-     ```
-     
-   - Switch to "Build Settings" and find `SDKROOT`.
-     Type in `macosx` if you target macOS, or type in `iphoneos` if you target iOS.
-   
-3. Go to Xcode project settings and locate your network extension target and switch to 
-   "Build Phases" tab.
-   
-   - Locate "Dependencies" section and hit "+" to add `WireGuardGoBridge<PLATFORM>` replacing 
-     the `<PLATFORM>` placeholder with the name of platform matching the network extension 
-     deployment target (i.e macOS or iOS).
-     
-   - Locate the "Link with binary libraries" section and hit "+" to add `WireGuardKit`.
-   
-4. In Xcode project settings, locate your main bundle app and switch to "Build Phases" tab. 
-   Locate the "Link with binary libraries" section and hit "+" to add `WireGuardKit`.
-   
-5. iOS only: Locate Bitcode settings under your application target, Build settings -> Enable Bitcode, 
-   change the corresponding value to "No".
-   
-Note that if you ship your app for both iOS and macOS, make sure to repeat the steps 2-4 twice, 
-once per platform.
+## Integration with a subscription product
 
-## MIT License
+If you are integrating this into a commercial VPN or privacy product with a Go backend:
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
+1. Your backend issues a **per-device profile** containing server public key, endpoint, allowed IPs, and a short-lived activation token.
+2. The client app consumes the activation link (deep link or clipboard) and calls a `profile/consume` endpoint that returns the WireGuard config blob.
+3. `WireGuardTunnelManager.applyProfile(_:)` writes the config to the Network Extension and starts the tunnel.
+4. Telemetry events (`handshakeSucceeded`, `endpointRotated`, `tunnelFailed`) stream back over the App Group bridge and can be forwarded to your backend on a schedule.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+See [`docs/INTEGRATION.md`](./docs/INTEGRATION.md) for a step-by-step integration guide covering activation tokens, App Group setup, entitlement configuration, and telemetry plumbing.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+## Related Tunasoft projects
+
+- [`proxy-platform`](https://github.com/tunacosgun/proxy-platform) — Go-based universal access node that runs WireGuard + VLESS + XRay and issues profiles consumed by this client.
+- [`identity-hub`](https://github.com/tunacosgun/identity-hub) — authentication server that issues the short-lived activation tokens.
+- [`flutter-toolkit`](https://github.com/tunacosgun/flutter-toolkit) — Flutter plugin collection for wrapping Network Extension state inside a cross-platform mobile shell.
+
+## Credits
+
+Built on top of the WireGuard® open-source protocol and reference implementation. Original Apple client work is licensed under MIT. This fork is maintained by Tunahan Coşgun and Duygu Durmuş at Tunasoft Yazılım and extended for commercial subscription-VPN use cases.
+
+## License
+
+MIT — see [`COPYING`](./COPYING).
+
+## Contact
+
+- 📧 [info@tunahancosgun.dev](mailto:info@tunahancosgun.dev)
+- 🌐 [tunahancosgun.dev](https://tunahancosgun.dev)
+- 📅 [Book a consultation](https://cal.com/tunacosgun/intro)
